@@ -1,10 +1,10 @@
 {
   "boards": [
     {
-      "title": "Redis: how the server works",
+      "title": "Redis: how it works",
       "slug": "redis",
       "path": "boards/redis/redis.board",
-      "voice": 16,
+      "voice": 44,
       "open": "https://board.migratly.dev/?from=github:Abhigulve/whiteboard-plus/boards/redis/redis.board"
     }
   ]

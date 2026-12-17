@@ -1,54 +1,167 @@
-# Whiteboard+ board local-mxkbqe4p (board.migratly.dev): this file is the board. Change it to change the board.
-board "Redis: how the server works"
+board "Redis: how it works"
 
-section "What Redis is" track=requirements color=purple step=1 say="Your app asks the database the same question over and over, and every answer waits on a slow disk. Redis keeps the answers in memory instead. Meet one command, set user one to alice. We'll follow it, and you'll see how Redis stays fast and keeps data safe."
-  note "Cache, session store, data structure server, message broker, search and vector engine" color=green
-  note "Our hero: SET user:1 alice" color=yellow link=https://github.com/redis/redis/blob/unstable/src/t_string.c
+section "What Redis is" track=system step=1 say="Your app asks the database the same question ten thousand times a second, and a disk is too slow to keep up. Redis keeps the data in memory and answers in microseconds. Think of it as a very fast kitchen pass: orders in, plates out. Today we follow one command, SET user colon one, through the whole machine."
+  ```mermaid
+  flowchart LR
+    App["Your app"] -->|"SET user:1 alice"| Srv["redis-server"]
+    Srv --> Mem[("All data in memory")]
+    Srv -.->|"copy to disk"| Disk[("dump.rdb and appendonly files")]
+  ```
+  note "In-memory data store: strings, hashes, lists, sets, sorted sets, streams" color=Teal
+  note "Single main thread runs your commands, one at a time" color=Blue
+  note "Source: src/ in redis/redis, about 700 files" color=Grey link=https://github.com/redis/redis/tree/unstable/src
 
-section "Map of the code" track=system color=blue step=2 say="Think of Redis as a kitchen with one chef. The networking code takes the orders, the command code cooks, and the data types are the pantry. Persistence and replication keep copies. So where does an order first arrive?"
-  note "Source: the unstable branch, commit 6662200" color=grey link=https://github.com/redis/redis/tree/unstable/src
+section "The event loop" track=system step=2 say="How can one thread serve thousands of clients? It never waits on any one of them. It asks the operating system which sockets are ready, and handles only those."
+  ```mermaid
+  flowchart LR
+    Sock["Client sockets"] --> Ae["ae.c: aeMain loop"]
+    Ae --> Rd["readQueryFromClient"]
+    Rd --> Pc["processCommand in server.c"]
+    Pc --> Rep["Reply buffer"]
+    Rep --> Sock
+  ```
+  note "ae.c wraps epoll, kqueue or select behind one small API" color=Blue
+  note "beforeSleep runs between rounds: flush the append-only file, write replies" color=Grey
 
-section "The event loop" track=deepdive color=orange step=3 say="Our chef works in one endless circle, called the event loop. Before resting, the chef tidies up: expires some old keys, saves the log, and sends replies. Then the chef waits for new orders and handles each one. One cook means no fighting over ingredients."
-  note "aeMain() just calls aeProcessEvents() until told to stop" color=yellow link=https://github.com/redis/redis/blob/unstable/src/ae.c
-  note "Catch: one slow command (KEYS *, a huge delete) makes everyone wait" color=red
+section "Life of one command" track=api step=3 say="Now watch our hero, SET user colon one, make the trip."
+  ```mermaid
+  flowchart LR
+    C1["Client"] --> N1["networking.c: parse the bytes"]
+    N1 --> D1["server.c: look up SET in the command table"]
+    D1 --> X1["t_string.c: setCommand"]
+    X1 --> K1[("db.c: the keyspace")]
+    X1 --> R1["Reply: OK"]
+  ```
+  note "processCommand checks auth, memory limit, replica state and more before running anything" color=Orange
 
-section "The order arrives" track=api color=green step=4 say="Set user one, alice arrives as plain bytes on a socket. The reader collects them in the client's query buffer. The parser splits them into three words. Only then does the command core see a command. The reply isn't sent yet; it waits in an output buffer."
-  note "On the wire: *3 $3 SET $6 user:1 $5 alice" color=teal
+flow "SET user:1": C1 -> N1 "SET user:1 alice" say="The bytes arrive in a client buffer. Redis parses them into a command and its arguments." -> D1 "find SET" say="The command name is looked up in a table. That gives the function to call, and checks like permissions and memory limits." -> X1 "run it" say="The string command code does the real work, so it stores the value for us." -> K1 "store key" say="The pair lands in the keyspace, a big hash table in memory." -> R1 "OK" say="A short reply goes into the buffer, and the loop sends it on its next pass. The whole trip took microseconds."
 
-section "Extra hands for the sockets" track=deepdive color=orange step=5 say="Reading and writing bytes takes time, so Redis can hire helpers, called input and output threads. A helper reads the order and parses it. The single main thread still runs every command. Then a helper sends the reply back."
-  note "io-threads defaults to 1, which means no helpers" color=blue link=https://github.com/redis/redis/blob/unstable/src/iothread.c
+section "Where the data lives" track=data step=4 say="Every key sits in one big hash table, and every value is a small object that knows what type and encoding it has."
+  ```mermaid
+  flowchart LR
+    Db["db.c: redisDb"] --> Kv["kvstore.c"]
+    Kv --> Dc["dict.c: hash table"]
+    Dc --> Ob["object.c: robj"]
+    Ob --> Sd["sds.c: strings"]
+    Ob --> Lp["listpack.c: small collections"]
+    Ob --> Rx["rax.c: radix tree"]
+  ```
+  note "dict.c grows its table a little at a time (incremental rehash), so no command stalls" color=Teal
+  note "Keys are binary safe: sds.c strings, not C strings" color=Grey
 
-section "Checks at the door" track=system color=blue step=6 say="Before cooking, the command core checks the order. Does this command exist, and may you run it? In a cluster, does this server own the key? Is there memory left? Any failed check returns an error, and nothing changes. Our order passes."
-  note "All in processCommand(). Disk errors, too few replicas and read-only replicas are rejected here as well" color=yellow link=https://github.com/redis/redis/blob/unstable/src/server.c
+section "Small first, big when needed" track=deepdive step=5 say="Redis saves memory by storing small collections as a flat packed list, and only switches to a real hash table when the collection grows."
+  ```mermaid
+  stateDiagram-v2
+    [*] --> listpack: HSET on a new key
+    listpack --> hashtable: too many fields or a long value
+    hashtable --> [*]: DEL
+  ```
+  note "Same idea for lists (quicklist), sets (intset, listpack) and sorted sets (listpack, skiplist)" color=Blue
+  note "Limits are set in redis.conf, for example hash-max-listpack-entries" color=Grey
 
-section "Cook, then tell the others" track=system color=blue step=7 say="Now the set command runs and stores alice under user one. Because data changed, Redis also writes the command into the log and sends it to the replicas. Reads skip this step. So copies replay the same changes in the same order."
-  note "propagateNow() is the single fork in the road for AOF and replicas" color=yellow
+section "Expiry and eviction" track=deepdive step=6 say="Memory is finite. So how does Redis forget things? Keys can expire on a timer, and when memory is full an eviction policy picks victims."
+  ```mermaid
+  flowchart LR
+    Wr["Write command"] --> Ev{"Over maxmemory?"}
+    Ev -->|"yes"| Pe["evict.c: performEvictions"]
+    Pe --> Kd[("Keyspace")]
+    Ex["expire.c: activeExpireCycle"] --> Kd
+    Rdx["Read of an expired key"] --> Kd
+  ```
+  note "Expiry is lazy (checked on access) plus active (a sampling cycle runs in the background)" color=Teal
+  note "Eviction samples a few keys, it does not scan them all: approximate LRU or LFU" color=Blue
 
-section "The pantry" track=data color=teal step=8 say="Where does alice live? Each database has a table of keys, plus a second table that remembers which keys expire. In a cluster, the keys are split into numbered slots, so a whole slot can move to another server."
-  note "Hashes can also expire single fields (subexpires)" color=teal link=https://github.com/redis/redis/blob/unstable/src/server.h
+flow "Memory is full": Wr -> Ev "maxmemory reached" say="A write arrives, but the memory limit is already hit." -> Pe "pick victims" say="Redis samples a few keys and removes the best candidate under the chosen policy, until there is room." -> Kd "key removed" say="The oldest unused data goes, so the new write can fit."
 
-section "Small things are packed tight" track=data color=teal step=9 say="Redis picks a storage shape to fit the size. A small hash is one tight list, which saves memory. When it grows too big, Redis turns it into a hash table, which finds fields fast. You never see the switch."
-  note "Short strings are stored as int or embstr; longer ones as raw" color=yellow link=https://github.com/redis/redis/blob/unstable/src/object.h
+section "Snapshots: RDB" track=data step=7 say="What if the power goes out? The first answer is a snapshot. Redis forks a child process, which writes the whole dataset to a file while the parent keeps serving."
+  ```mermaid
+  flowchart LR
+    Mp["Main process"] -->|"fork"| Ch["Child process"]
+    Ch --> Rf[("dump.rdb")]
+    Mp --> Cl["Clients keep being served"]
+    Mp -.->|"copy on write"| Ch
+  ```
+  note "rdb.c: rdbSaveBackground starts it; BGSAVE or the save rules trigger it" color=Blue
+  note "Fork shares memory pages; only pages written during the save get copied" color=Orange
 
-section "Throwing out old food" track=deepdive color=orange step=10 say="Keys can carry a use-by date. Redis throws an expired key out when someone asks for it. A background sweep also samples keys, so forgotten ones don't pile up. And when memory is full, a chosen policy evicts keys to make room."
-  note "Default policy is noeviction: writes fail with an OOM error" color=red
-  note "Eviction is approximate: it samples 5 keys by default, not the whole set" color=yellow link=https://github.com/redis/redis/blob/unstable/src/evict.c
+flow "Background save": Mp -> Ch "fork" say="The main process forks. The child gets a frozen view of memory, for free." -> Rf "write file" say="The child writes everything to a temporary file, then renames it, so a crash never leaves half a file."
 
-section "Snapshot: a photo of the pantry" track=data color=teal step=11 say="Memory vanishes when the power goes. So Redis can photograph everything into a file. It forks, which makes a child process with the same view of memory. The child writes the photo while the chef keeps cooking. Changes after the photo are not in it."
-  note "Copy-on-write: pages changed during the save cost extra memory" color=orange link=https://github.com/redis/redis/blob/unstable/src/rdb.c
+section "The append-only file" track=data step=8 say="A snapshot can lose minutes of writes. The append-only file logs every write command instead, so a restart can replay them."
+  ```mermaid
+  flowchart LR
+    Wc["Write command"] --> Fa["aof.c: feedAppendOnlyFile"]
+    Fa --> Ab["AOF buffer"]
+    Ab -->|"fsync"| Af[("appendonly file")]
+    Af -->|"rewrite"| Rw["rewriteAppendOnlyFileBackground"]
+  ```
+  note "appendfsync: always, everysec (default), or no" color=Teal
+  note "Rewrite compacts the log: a million INCRs become one SET" color=Grey
 
-section "The log: every change written down" track=data color=teal step=12 say="The append only file is the order book. Every change, including our set, is added to it. By default it is forced to disk once a second, so a crash can lose about a second. When the book gets long, Redis rewrites it as a fresh base plus new entries."
-  note "appendonly is off by default. appendfsync: always, everysec (default), no" color=blue link=https://github.com/redis/redis/blob/unstable/src/aof.c
+flow "Durable write": Wc -> Fa "SET user:1" say="After the command runs, a copy of it is queued for the log." -> Ab "buffer" say="It waits in memory until the loop is about to sleep." -> Af "fsync" say="Then it is flushed to disk. With everysec, at most about one second of writes can be lost."
 
-section "A second kitchen: replication" track=run color=red step=13 say="A replica is a second kitchen that copies every order. When it connects, it says how far it got. If the primary still remembers the gap, it sends only the missing part. If not, it sends a full snapshot first. Replies don't wait for replicas."
-  note "The backlog defaults to 1 MB; too small means costly full resyncs" color=orange link=https://github.com/redis/redis/blob/unstable/src/replication.c
+section "Replication" track=system step=9 say="One machine is one point of failure. Replicas keep a live copy: they get a full snapshot first, then a stream of every write."
+  ```mermaid
+  flowchart LR
+    Pr["Primary"] --> Fd["replication.c: replicationFeedSlaves"]
+    Fd --> Bl["Replication backlog"]
+    Bl --> Rp1["Replica 1"]
+    Bl --> Rp2["Replica 2"]
+  ```
+  note "First sync: RDB transfer. After a short disconnect: PSYNC resumes from the backlog" color=Blue
+  note "Replication is asynchronous by default" color=Orange
 
-section "When the kitchen burns down: Sentinel" track=tradeoffs color=grey step=14 say="What if the primary dies? Watchers called sentinels keep pinging it. One silent ping is only a suspicion. When enough sentinels agree, they pick a leader, and it promotes the best replica. Writes that never reached that replica are lost."
-  note "Replica choice: priority, then most data, then run id" color=yellow link=https://github.com/redis/redis/blob/unstable/src/sentinel.c
-  note "Replication is asynchronous: an acknowledged write can vanish in a failover" color=red
+flow "Replica sync": Rp1 -> Pr "PSYNC" say="A replica connects and says how much of the stream it already has." -> Fd "write stream" say="The primary sends a snapshot if it must, then every new write command." -> Bl "buffered" say="Recent writes are kept in the backlog, so a brief outage needs no full copy." -> Rp1 "apply"
 
-section "Too big for one kitchen: Cluster" track=deepdive color=orange step=15 say="When one server isn't enough, a cluster splits the keys into sixteen thousand three hundred and eighty four slots. Each server owns some. Ask the wrong one for user one, and it doesn't fetch it for you. It tells you where to go."
-  note "Keys sharing a {tag} land in the same slot, so multi-key commands work" color=teal link=https://github.com/redis/redis/blob/unstable/src/cluster.c
+section "Cluster: sharding" track=system step=10 say="When the data no longer fits one machine, Redis Cluster splits the key space into sixteen thousand three hundred eighty four slots, and gives each node some."
+  ```mermaid
+  flowchart LR
+    Cli["Client"] --> Na["Node A: slots 0 to 5460"]
+    Cli --> Nb["Node B: slots 5461 to 10922"]
+    Cli --> Nc["Node C: slots 10923 to 16383"]
+    Na <-.->|"gossip"| Nb
+    Nb <-.->|"gossip"| Nc
+  ```
+  note "Slot = CRC16 of the key, modulo 16384. Hash tags like {user}:1 keep keys together" color=Teal
+  note "cluster.c and cluster_legacy.c: the slot map and the gossip bus" color=Grey
 
-section "Three things to remember" track=tradeoffs color=grey step=16 say="Remember three things. One thread runs the commands, so keep each one short. Memory makes it fast, and the snapshot and log make it recoverable. And replicas trail a little behind, so a failover can lose recent writes."
-  note "Slow work such as freeing big values and fsync can go to background threads (bio.c)" color=yellow link=https://github.com/redis/redis/blob/unstable/src/bio.c
+flow "Wrong node": Cli -> Na "GET user:1" say="The client asks node A, which does not own that slot." -> Nb "MOVED slot, node B" say="Node A answers with a redirect naming the right node, and the client remembers it for next time."
+
+section "Threads and helpers" track=deepdive step=11 say="Commands run on one thread, but slow chores are pushed elsewhere, so the main thread stays quick."
+  ```mermaid
+  flowchart LR
+    Mt["Main thread: runs commands"] --> Io["iothread.c: socket reads and writes"]
+    Mt --> Bg["bio.c: close files, fsync"]
+    Mt --> Lz["lazyfree.c: free big values"]
+  ```
+  note "UNLINK frees a huge key in the background; DEL does it inline" color=Blue
+  note "io-threads in redis.conf: more threads for network, not for commands" color=Grey
+
+section "Extending Redis" track=api step=12 say="Redis can be extended without changing its core: modules, scripts and access rules."
+  ```mermaid
+  flowchart LR
+    Cm["Command arrives"] --> Ac["acl.c: allowed?"]
+    Ac --> Bi["Built-in command"]
+    Ac --> Md["module.c: loaded module"]
+    Ac --> Lu["eval.c and functions.c: Lua scripts"]
+  ```
+  note "Scripts run atomically: nothing else runs in the middle" color=Teal
+  note "MULTI and EXEC queue commands to run together (multi.c)" color=Grey
+
+section "Trade-offs: what breaks" track=tradeoffs step=13 say="Speed has a price. Here is what can go wrong, and what happens then."
+  ```mermaid
+  flowchart LR
+    Cw["Client write"] --> Pw["Primary: replies OK"]
+    Pw -->|"crash before sync"| Lost["Write lost"]
+    Pw -.->|"async stream"| Rr["Replica"]
+    Rr -->|"promoted"| Nw["New primary without that write"]
+  ```
+  note "Async replication: a failover can drop the last writes. WAIT narrows the gap, it does not close it" color=Red
+  note "Fork plus heavy writes can nearly double memory during a save" color=Red
+  note "A slow command blocks every client: avoid KEYS, big sorted ranges" color=Orange
+
+flow "A lost write": Cw -> Pw "SET" say="The client gets OK as soon as the primary has the write." -> Lost "primary crashes" say="If it dies before the replica hears about it, that write exists nowhere else." -> Nw "replica promoted" say="The replica takes over, without the write. That is the price of being fast."
+
+section "Three things to remember" track=tradeoffs step=14 say="One: Redis is fast because data lives in memory and one thread runs commands. Two: durability and copies are added on the side, with snapshots, the log and replicas. Three: every choice trades safety against speed, so pick yours on purpose."
+  note "1. Memory plus one thread = speed" color=Green
+  note "2. RDB, AOF and replicas = safety on the side" color=Blue
+  note "3. Every setting trades safety for speed" color=Orange
