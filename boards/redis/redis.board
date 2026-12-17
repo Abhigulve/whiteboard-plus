@@ -1,0 +1,54 @@
+# Whiteboard+ board local-mxkbqe4p (board.migratly.dev): this file is the board. Change it to change the board.
+board "Redis: how the server works"
+
+section "What Redis is" track=requirements color=purple step=1 say="Your app asks the database the same question over and over, and every answer waits on a slow disk. Redis keeps the answers in memory instead. Meet one command, set user one to alice. We'll follow it, and you'll see how Redis stays fast and keeps data safe."
+  note "Cache, session store, data structure server, message broker, search and vector engine" color=green
+  note "Our hero: SET user:1 alice" color=yellow link=https://github.com/redis/redis/blob/unstable/src/t_string.c
+
+section "Map of the code" track=system color=blue step=2 say="Think of Redis as a kitchen with one chef. The networking code takes the orders, the command code cooks, and the data types are the pantry. Persistence and replication keep copies. So where does an order first arrive?"
+  note "Source: the unstable branch, commit 6662200" color=grey link=https://github.com/redis/redis/tree/unstable/src
+
+section "The event loop" track=deepdive color=orange step=3 say="Our chef works in one endless circle, called the event loop. Before resting, the chef tidies up: expires some old keys, saves the log, and sends replies. Then the chef waits for new orders and handles each one. One cook means no fighting over ingredients."
+  note "aeMain() just calls aeProcessEvents() until told to stop" color=yellow link=https://github.com/redis/redis/blob/unstable/src/ae.c
+  note "Catch: one slow command (KEYS *, a huge delete) makes everyone wait" color=red
+
+section "The order arrives" track=api color=green step=4 say="Set user one, alice arrives as plain bytes on a socket. The reader collects them in the client's query buffer. The parser splits them into three words. Only then does the command core see a command. The reply isn't sent yet; it waits in an output buffer."
+  note "On the wire: *3 $3 SET $6 user:1 $5 alice" color=teal
+
+section "Extra hands for the sockets" track=deepdive color=orange step=5 say="Reading and writing bytes takes time, so Redis can hire helpers, called input and output threads. A helper reads the order and parses it. The single main thread still runs every command. Then a helper sends the reply back."
+  note "io-threads defaults to 1, which means no helpers" color=blue link=https://github.com/redis/redis/blob/unstable/src/iothread.c
+
+section "Checks at the door" track=system color=blue step=6 say="Before cooking, the command core checks the order. Does this command exist, and may you run it? In a cluster, does this server own the key? Is there memory left? Any failed check returns an error, and nothing changes. Our order passes."
+  note "All in processCommand(). Disk errors, too few replicas and read-only replicas are rejected here as well" color=yellow link=https://github.com/redis/redis/blob/unstable/src/server.c
+
+section "Cook, then tell the others" track=system color=blue step=7 say="Now the set command runs and stores alice under user one. Because data changed, Redis also writes the command into the log and sends it to the replicas. Reads skip this step. So copies replay the same changes in the same order."
+  note "propagateNow() is the single fork in the road for AOF and replicas" color=yellow
+
+section "The pantry" track=data color=teal step=8 say="Where does alice live? Each database has a table of keys, plus a second table that remembers which keys expire. In a cluster, the keys are split into numbered slots, so a whole slot can move to another server."
+  note "Hashes can also expire single fields (subexpires)" color=teal link=https://github.com/redis/redis/blob/unstable/src/server.h
+
+section "Small things are packed tight" track=data color=teal step=9 say="Redis picks a storage shape to fit the size. A small hash is one tight list, which saves memory. When it grows too big, Redis turns it into a hash table, which finds fields fast. You never see the switch."
+  note "Short strings are stored as int or embstr; longer ones as raw" color=yellow link=https://github.com/redis/redis/blob/unstable/src/object.h
+
+section "Throwing out old food" track=deepdive color=orange step=10 say="Keys can carry a use-by date. Redis throws an expired key out when someone asks for it. A background sweep also samples keys, so forgotten ones don't pile up. And when memory is full, a chosen policy evicts keys to make room."
+  note "Default policy is noeviction: writes fail with an OOM error" color=red
+  note "Eviction is approximate: it samples 5 keys by default, not the whole set" color=yellow link=https://github.com/redis/redis/blob/unstable/src/evict.c
+
+section "Snapshot: a photo of the pantry" track=data color=teal step=11 say="Memory vanishes when the power goes. So Redis can photograph everything into a file. It forks, which makes a child process with the same view of memory. The child writes the photo while the chef keeps cooking. Changes after the photo are not in it."
+  note "Copy-on-write: pages changed during the save cost extra memory" color=orange link=https://github.com/redis/redis/blob/unstable/src/rdb.c
+
+section "The log: every change written down" track=data color=teal step=12 say="The append only file is the order book. Every change, including our set, is added to it. By default it is forced to disk once a second, so a crash can lose about a second. When the book gets long, Redis rewrites it as a fresh base plus new entries."
+  note "appendonly is off by default. appendfsync: always, everysec (default), no" color=blue link=https://github.com/redis/redis/blob/unstable/src/aof.c
+
+section "A second kitchen: replication" track=run color=red step=13 say="A replica is a second kitchen that copies every order. When it connects, it says how far it got. If the primary still remembers the gap, it sends only the missing part. If not, it sends a full snapshot first. Replies don't wait for replicas."
+  note "The backlog defaults to 1 MB; too small means costly full resyncs" color=orange link=https://github.com/redis/redis/blob/unstable/src/replication.c
+
+section "When the kitchen burns down: Sentinel" track=tradeoffs color=grey step=14 say="What if the primary dies? Watchers called sentinels keep pinging it. One silent ping is only a suspicion. When enough sentinels agree, they pick a leader, and it promotes the best replica. Writes that never reached that replica are lost."
+  note "Replica choice: priority, then most data, then run id" color=yellow link=https://github.com/redis/redis/blob/unstable/src/sentinel.c
+  note "Replication is asynchronous: an acknowledged write can vanish in a failover" color=red
+
+section "Too big for one kitchen: Cluster" track=deepdive color=orange step=15 say="When one server isn't enough, a cluster splits the keys into sixteen thousand three hundred and eighty four slots. Each server owns some. Ask the wrong one for user one, and it doesn't fetch it for you. It tells you where to go."
+  note "Keys sharing a {tag} land in the same slot, so multi-key commands work" color=teal link=https://github.com/redis/redis/blob/unstable/src/cluster.c
+
+section "Three things to remember" track=tradeoffs color=grey step=16 say="Remember three things. One thread runs the commands, so keep each one short. Memory makes it fast, and the snapshot and log make it recoverable. And replicas trail a little behind, so a failover can lose recent writes."
+  note "Slow work such as freeing big values and fsync can go to background threads (bio.c)" color=yellow link=https://github.com/redis/redis/blob/unstable/src/bio.c
