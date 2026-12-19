@@ -1,0 +1,284 @@
+# Whiteboard+ board local-mxbn03sv (board.migratly.dev): this file is the board. Change it to change the board.
+board "LangChain: architecture, agent flow & presentation"
+
+section "🧭 What is LangChain" track=requirements color=purple step=1 say="LangChain is a framework for building agents and LLM-powered applications. It gives you interoperable components and provider integrations, so you can swap models and tools without rewriting your app."
+  text "LangChain"
+  text "•"
+  text "•"
+  text "•"
+  text "The agent engineering platform: a framework for agents\nand LLM apps"
+  text "Quickstart"
+  text "Interoperable components + third-party integrations"
+  text "Python monorepo under libs/, MIT licensed"
+  text "•"
+  note "Needs a more controllable workflow? Use LangGraph" color=blue
+  text "•"
+  text "init_chat_model(\"openai:gpt-5.5\") then\nmodel.invoke(\"Hello\")"
+  text "create_agent(model, tools, middleware) for agents"
+  note "Planning, subagents, file system out of the box? Use Deep Agents" color=purple
+  note "Evals, tracing, debugging: LangSmith" color=green
+
+section "🌍 Big picture: the LangChain ecosystem" track=system color=blue step=2 say="Start here. Your app talks to LangChain for models, tools and agents. LangGraph runs the agent loop underneath. Provider packages connect to model vendors, and LangSmith watches everything."
+  mermaid
+    flowchart LR
+      subgraph Apps[Your application]
+        app[Agent or LLM app]
+      end
+      subgraph LC[LangChain open source]
+        DA[Deep Agents: planning, subagents, files]
+        LCv1[langchain v1: create_agent, middleware]
+        LCore[langchain-core: Runnable, messages, tools]
+      end
+      LG[LangGraph: stateful graph runtime]
+      subgraph Prov[Integrations]
+        PM[Chat and embedding models]
+        PT[Tools, retrievers, vector stores]
+      end
+      subgraph Ext[External services]
+        LLMs[(Model vendors: OpenAI, Anthropic ...)]
+        DBs[(Vector DBs and APIs)]
+      end
+      LS[LangSmith: tracing, evals]
+      LSD[LangSmith Deployment]
+      app --> DA
+      app --> LCv1
+      DA --> LCv1
+      LCv1 --> LG
+      LCv1 --> LCore
+      LG --> LCore
+      LCore --> PM
+      LCore --> PT
+      PM --> LLMs
+      PT --> DBs
+      LCore -.-> LS
+      LG --> LSD
+  text "How to read it"
+  text "•"
+  text "•"
+  text "Top: what you write. Middle: LangChain and LangGraph.\nBottom: vendors"
+  text "•"
+  text "This repo is the LangChain box: libs/core,\nlibs/langchain_v1, partners"
+  text "LangGraph, Deep Agents and LangSmith live in other repos"
+
+section "📦 Monorepo packages" track=system color=blue step=3 say="The repo is a monorepo. langchain-core holds the base abstractions. langchain v1 is the new agent-focused package. Partner packages wrap each provider, and standard-tests keeps them all consistent."
+  mermaid
+    flowchart TB
+      subgraph Core[libs/core]
+        core[langchain-core: Runnable, messages, prompts, tools]
+      end
+      subgraph Main[Main packages]
+        v1[langchain v1: create_agent, middleware, init_chat_model]
+        classic[langchain-classic: legacy chains and agents]
+        split[text-splitters]
+        profiles[model-profiles]
+      end
+      subgraph Partners[libs/partners]
+        anthropic[anthropic]
+        openai[openai]
+        ollama[ollama]
+        groq[groq]
+        others[mistralai, fireworks, xai, deepseek, qdrant, chroma ...]
+      end
+      tests[standard-tests: shared integration suite]
+      core --> v1
+      core --> classic
+      core --> split
+      core --> anthropic
+      core --> openai
+      core --> ollama
+      core --> groq
+      core --> others
+      tests -.-> anthropic
+      tests -.-> openai
+      tests -.-> others
+  note "Partners depend on core only, never on langchain itself" color=teal
+
+section "🧱 langchain-core" track=system color=blue step=4 say="Core defines the Runnable interface. Every component, prompts, models, parsers, tools, implements invoke, stream and batch, and they compose with the pipe operator, which is LCEL."
+  mermaid
+    flowchart LR
+      Prompt[Prompt templates] --> Model[BaseChatModel]
+      Model --> Parser[Output parsers]
+      Model --> ToolCall[Tool calls]
+      ToolCall --> Tools[BaseTool]
+      Retriever[Retrievers] --> Prompt
+      VS[(Vector stores)] --> Retriever
+      Emb[Embeddings] --> VS
+      Loader[Document loaders] --> VS
+      Tracer[Callbacks and tracers] -.-> Model
+  text "Runnable interface\n(runnables/base.py)"
+  text "•"
+  text "•"
+  text "•"
+  text "•"
+  text "invoke / ainvoke: one input, one output"
+  text "•"
+  text "stream / astream: incremental output"
+  text "batch / abatch: many inputs in parallel"
+  text "Compose with | : RunnableSequence, RunnableParallel"
+  text "Also: branch, fallbacks, retry, router, passthrough,\nhistory, configurable"
+  text "Messages"
+  text "•"
+  text "•"
+  text "•"
+  text "HumanMessage, AIMessage, SystemMessage, ToolMessage"
+  text "AIMessage carries tool_calls"
+  text "Standard content blocks work across providers"
+
+section "🤖 Agent runtime (langchain v1)" track=system color=blue step=5 say="create_agent builds a LangGraph state graph. The model node decides, the tools node acts, and the loop repeats until the model answers without a tool call."
+  mermaid
+    flowchart LR
+      AStart[start] --> BA[before_agent]
+      BA --> BM[before_model]
+      BM --> AgentModel[model node: wrap_model_call]
+      AgentModel --> AM[after_model]
+      AM -->|tool calls| AgentTools[tools node: wrap_tool_call]
+      AgentTools --> BM
+      AM -->|no tool calls| AA[after_agent]
+      AA --> AEnd[end]
+      Structured[Structured output strategy] -.-> Model
+  note "create_agent in agents/factory.py compiles this into a LangGraph graph" color=blue link=https://github.com/langchain-ai/langchain/blob/master/libs/langchain_v1/langchain/agents/factory.py
+  note "Jumps: a hook may jump to model, tools or end" color=orange
+
+section "🧩 Middleware" track=deepdive color=orange step=6 say="Middleware is how you customise the agent loop. Each one hooks into before or after the model, or wraps the model or tool call, so features like retries, limits and human approval stack cleanly."
+  mermaid
+    flowchart TB
+      subgraph Hooks
+        h1[before_agent]
+        h2[before_model]
+        h3[wrap_model_call]
+        h4[after_model]
+        h5[wrap_tool_call]
+        h6[after_agent]
+      end
+      subgraph Built[Built-in middleware]
+        hitl[human_in_the_loop]
+        summ[summarization]
+        ctx[context_editing]
+        retry[model_retry and tool_retry]
+        fb[model_fallback]
+        lim[model_call_limit and tool_call_limit]
+        pii[pii redaction]
+        todo[todo list]
+        sel[tool_selection and model_router]
+        shell[shell_tool and file_search]
+        emu[tool_emulator]
+      end
+      hitl --> h4
+      summ --> h2
+      ctx --> h2
+      retry --> h3
+      fb --> h3
+      lim --> h2
+      pii --> h2
+      sel --> h3
+      shell --> h5
+      todo --> h3
+  note "Wrappers chain: the first middleware wraps all the later ones" color=teal
+
+section "🔁 Agent request, step by step" track=api color=green step=7 say="Here is one full turn: the user asks, the model picks a tool, the tool runs, and the model writes the final answer."
+  mermaid
+    sequenceDiagram
+      participant U as User
+      participant A as Agent graph
+      participant M as Chat model
+      participant T as Tool
+      U->>A: invoke messages
+      A->>A: before_agent and before_model hooks
+      A->>M: messages plus tool schemas
+      M-->>A: AIMessage with tool_calls
+      A->>A: after_model, human approval optional
+      A->>T: run tool with args
+      T-->>A: ToolMessage
+      A->>M: messages plus tool result
+      M-->>A: final AIMessage
+      A-->>U: result state
+
+section "🔌 Provider integrations" track=data color=teal step=8 say="Provider packages implement BaseChatModel, so init_chat_model can pick any of them from a simple provider colon model string."
+  mermaid
+    erDiagram
+      BaseChatModel ||--o{ ChatAnthropic : implements
+      BaseChatModel ||--o{ ChatOpenAI : implements
+      BaseChatModel ||--o{ ChatOllama : implements
+      BaseChatModel ||--o{ ChatGroq : implements
+      BaseChatModel {
+        method invoke
+        method stream
+        method bind_tools
+        method with_structured_output
+      }
+  text "Add a provider"
+  text "•"
+  text "•"
+  text "•"
+  text "New package under libs/partners/<name>"
+  text "Depend on langchain-core"
+  note "init_chat_model(\"openai:gpt-5.5\") resolves the provider package" color=teal
+  text "Subclass BaseChatModel and pass standard-tests"
+
+section "🚶 Walkthrough 1: init_chat_model and invoke" track=api color=green step=9 say="Walkthrough one. init_chat_model reads the provider prefix, imports that partner package, and returns a chat model. invoke then turns your string into messages and calls the vendor."
+  text "model =\ninit_chat_model(\"openai:gpt-5.5\"\n)"
+  mermaid
+    sequenceDiagram
+      participant App as Your code
+      participant F as init_chat_model
+      participant P as Partner package
+      participant V as Vendor API
+      App->>F: "openai:gpt-5.5"
+      F->>P: import and construct ChatOpenAI
+      P-->>App: model
+      App->>P: invoke "Hello, world!"
+      P->>V: HTTPS chat request
+      V-->>P: response
+      P-->>App: AIMessage
+  text "•"
+  text "•"
+  text "•"
+  text "Splits the string into provider and model name"
+  text "model.invoke(\"Hello, world!\")"
+  text "Imports the partner package, for example langchain-openai"
+  text "Returns a BaseChatModel, which is a Runnable"
+  text "•"
+  text "•"
+  text "•"
+  text "Coerces the string into a HumanMessage"
+  text "Calls the vendor API and parses the reply"
+  text "Returns an AIMessage with content and usage metadata"
+
+section "🚶 Walkthrough 2: create_agent and structured output" track=api color=green step=9 say="Walkthrough two. create_agent compiles the loop. Calling invoke runs it until the model stops asking for tools."
+  text "agent = create_agent(model,\ntools=[get_weather],\nmiddleware=[...])"
+  text "model.with_structured_output(Sch\nema)"
+  text "•"
+  text "•"
+  text "•"
+  text "Binds the schema as a tool or provider-native format"
+  text "•"
+  text "Validates the model, tools and middleware"
+  text "•"
+  text "•"
+  text "agent.invoke({\"messages\":\n[...]})"
+  text "Adds a node for the model, one for tools, and one per\nmiddleware hook"
+  text "Compiles a LangGraph graph and returns it"
+  text "Parses the reply into a typed object"
+  text "In create_agent, response_format does the same job"
+  text "•"
+  text "•"
+  text "•"
+  text "Runs the loop; state holds the messages"
+  text "Stops when the model returns no tool calls"
+  text "Returns the final state"
+
+section "✅ Trade-offs" track=tradeoffs color=grey step=10
+  note "Core stays tiny and stable: partners ship separately, so no heavy dependencies" color=yellow
+  note "v1 puts agent customisation in middleware, not subclassing" color=green
+  note "langchain-classic keeps old chains working, new work goes in v1" color=orange
+  note "Durable state, branching and persistence live in LangGraph, not here" color=blue
+
+flow "Big picture: one request": app -> LCv1 "create_agent.invoke" say="Your app calls an agent built with langchain v1." -> LG "runs the graph" say="LangGraph executes the loop and keeps the state." -> LCore "Runnable.invoke" say="Core runs the model and tool components." -> PM "provider package" say="The partner package translates the call." -> LLMs "HTTPS" say="The vendor model answers."
+flow "Compose with LCEL": Prompt -> BaseChatModel "formatted messages" -> Parser "AIMessage"
+flow "Middleware order": before_agent -> AgentModel -> after_model -> AgentTools -> before_model
+flow "RAG": Loader -> VS "embed and store" -> Retrievers "query" -> Prompt "context" -> BaseChatModel
+flow "Run an agent": before_agent "invoke" say="The user sends messages to the agent graph." -> AgentModel "messages + tool schemas" say="The model decides whether to call a tool." -> after_model -> AgentTools "tool call" say="The tool runs with the arguments the model chose." -> before_model "tool result" say="The model sees the result and writes the answer."
+  if "no tool call": after_model -> after_agent "final AIMessage" -> end
+  data before_agent: {"messages":["What is the weather in Pune?"]}
+  data AgentModel: {"messages":["What is the weather in Pune?"],"tool_calls":[{"name":"get_weather","args":{"city":"Pune"}}]}
+  data AgentTools: {"messages":["What is the weather in Pune?","tool_call get_weather"],"tool_result":"31C, clear"}

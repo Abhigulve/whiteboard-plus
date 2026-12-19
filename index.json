@@ -1,6 +1,13 @@
 {
   "boards": [
     {
+      "title": "LangChain: architecture, agent flow & presentation",
+      "slug": "langchain",
+      "path": "boards/langchain/langchain.board",
+      "voice": 0,
+      "open": "https://board.migratly.dev/?from=github:Abhigulve/whiteboard-plus/boards/langchain/langchain.board"
+    },
+    {
       "title": "Redis: how it works",
       "slug": "redis",
       "path": "boards/redis/redis.board",
