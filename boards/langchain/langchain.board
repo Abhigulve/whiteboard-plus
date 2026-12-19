@@ -1,7 +1,7 @@
 # Whiteboard+ board local-mxbn03sv (board.migratly.dev): this file is the board. Change it to change the board.
 board "LangChain: architecture, agent flow & presentation"
 
-section "🧭 What is LangChain" track=requirements color=purple step=1 say="LangChain is a framework for building agents and LLM-powered applications. It gives you interoperable components and provider integrations, so you can swap models and tools without rewriting your app."
+section "🧭 What is LangChain" track=requirements color=purple step=1 say="LangChain is a framework for building agents and LLM-powered applications. It gives you interoperable components and provider integrations, so you can swap models and tools without rewriting your app." say.hi="लैंगचेन एजेंट और एल एल एम वाले ऐप बनाने का एक फ्रेमवर्क है। इसके कंपोनेंट आपस में जुड़ सकते हैं और हर मॉडल कंपनी का सपोर्ट मिलता है, इसलिए ऐप दोबारा लिखे बिना मॉडल और टूल बदल सकते हैं।"
   text "LangChain"
   text "•"
   text "•"
@@ -18,7 +18,7 @@ section "🧭 What is LangChain" track=requirements color=purple step=1 say="Lan
   note "Planning, subagents, file system out of the box? Use Deep Agents" color=purple
   note "Evals, tracing, debugging: LangSmith" color=green
 
-section "🌍 Big picture: the LangChain ecosystem" track=system color=blue step=2 say="Start here. Your app talks to LangChain for models, tools and agents. LangGraph runs the agent loop underneath. Provider packages connect to model vendors, and LangSmith watches everything."
+section "🌍 Big picture: the LangChain ecosystem" track=system color=blue step=2 say="Start here. Your app talks to LangChain for models, tools and agents. LangGraph runs the agent loop underneath. Provider packages connect to model vendors, and LangSmith watches everything." say.hi="यहीं से शुरू करें। आपका ऐप मॉडल, टूल और एजेंट के लिए लैंगचेन से बात करता है। नीचे लैंगग्राफ़ एजेंट का लूप चलाता है। प्रोवाइडर पैकेज मॉडल कंपनियों से जोड़ते हैं, और लैंगस्मिथ सब कुछ देखता रहता है।"
   mermaid
     flowchart LR
       subgraph Apps[Your application]
@@ -60,7 +60,7 @@ section "🌍 Big picture: the LangChain ecosystem" track=system color=blue step
   text "This repo is the LangChain box: libs/core,\nlibs/langchain_v1, partners"
   text "LangGraph, Deep Agents and LangSmith live in other repos"
 
-section "📦 Monorepo packages" track=system color=blue step=3 say="The repo is a monorepo. langchain-core holds the base abstractions. langchain v1 is the new agent-focused package. Partner packages wrap each provider, and standard-tests keeps them all consistent."
+section "📦 Monorepo packages" track=system color=blue step=3 say="The repo is a monorepo. langchain-core holds the base abstractions. langchain v1 is the new agent-focused package. Partner packages wrap each provider, and standard-tests keeps them all consistent." say.hi="यह रेपो एक मोनोरेपो है। लैंगचेन कोर में बुनियादी एब्स्ट्रैक्शन हैं। लैंगचेन वन नया, एजेंट पर केंद्रित पैकेज है। पार्टनर पैकेज हर प्रोवाइडर को लपेटते हैं, और स्टैंडर्ड टेस्ट सबको एक जैसा रखते हैं।"
   mermaid
     flowchart TB
       subgraph Core[libs/core]
@@ -93,7 +93,7 @@ section "📦 Monorepo packages" track=system color=blue step=3 say="The repo is
       tests -.-> others
   note "Partners depend on core only, never on langchain itself" color=teal
 
-section "🧱 langchain-core" track=system color=blue step=4 say="Core defines the Runnable interface. Every component, prompts, models, parsers, tools, implements invoke, stream and batch, and they compose with the pipe operator, which is LCEL."
+section "🧱 langchain-core" track=system color=blue step=4 say="Core defines the Runnable interface. Every component, prompts, models, parsers, tools, implements invoke, stream and batch, and they compose with the pipe operator, which is LCEL." say.hi="कोर रननेबल इंटरफ़ेस तय करता है। हर कंपोनेंट, यानी प्रॉम्प्ट, मॉडल, पार्सर और टूल, इन्वोक, स्ट्रीम और बैच चलाता है, और पाइप ऑपरेटर से जुड़ जाते हैं। इसी को एल सी ई एल कहते हैं।"
   mermaid
     flowchart LR
       Prompt[Prompt templates] --> Model[BaseChatModel]
@@ -124,7 +124,7 @@ section "🧱 langchain-core" track=system color=blue step=4 say="Core defines t
   text "AIMessage carries tool_calls"
   text "Standard content blocks work across providers"
 
-section "🤖 Agent runtime (langchain v1)" track=system color=blue step=5 say="create_agent builds a LangGraph state graph. The model node decides, the tools node acts, and the loop repeats until the model answers without a tool call."
+section "🤖 Agent runtime (langchain v1)" track=system color=blue step=5 say="create_agent builds a LangGraph state graph. The model node decides, the tools node acts, and the loop repeats until the model answers without a tool call." say.hi="क्रिएट एजेंट एक लैंगग्राफ़ स्टेट ग्राफ़ बनाता है। मॉडल नोड फ़ैसला करता है, टूल्स नोड काम करता है, और यह चक्र तब तक चलता है जब तक मॉडल बिना टूल कॉल के जवाब न दे दे।"
   mermaid
     flowchart LR
       AStart[start] --> BA[before_agent]
@@ -139,7 +139,7 @@ section "🤖 Agent runtime (langchain v1)" track=system color=blue step=5 say="
   note "create_agent in agents/factory.py compiles this into a LangGraph graph" color=blue link=https://github.com/langchain-ai/langchain/blob/master/libs/langchain_v1/langchain/agents/factory.py
   note "Jumps: a hook may jump to model, tools or end" color=orange
 
-section "🧩 Middleware" track=deepdive color=orange step=6 say="Middleware is how you customise the agent loop. Each one hooks into before or after the model, or wraps the model or tool call, so features like retries, limits and human approval stack cleanly."
+section "🧩 Middleware" track=deepdive color=orange step=6 say="Middleware is how you customise the agent loop. Each one hooks into before or after the model, or wraps the model or tool call, so features like retries, limits and human approval stack cleanly." say.hi="मिडलवेयर से एजेंट के लूप को अपने हिसाब से ढाला जाता है। हर मिडलवेयर मॉडल से पहले या बाद में जुड़ता है, या मॉडल और टूल कॉल को लपेटता है। इसलिए रीट्राई, लिमिट और इंसानी मंज़ूरी जैसी चीज़ें साफ़ तरीके से जुड़ती जाती हैं।"
   mermaid
     flowchart TB
       subgraph Hooks
@@ -175,7 +175,7 @@ section "🧩 Middleware" track=deepdive color=orange step=6 say="Middleware is 
       todo --> h3
   note "Wrappers chain: the first middleware wraps all the later ones" color=teal
 
-section "🔁 Agent request, step by step" track=api color=green step=7 say="Here is one full turn: the user asks, the model picks a tool, the tool runs, and the model writes the final answer."
+section "🔁 Agent request, step by step" track=api color=green step=7 say="Here is one full turn: the user asks, the model picks a tool, the tool runs, and the model writes the final answer." say.hi="यह पूरा एक चक्र है: यूज़र सवाल पूछता है, मॉडल एक टूल चुनता है, टूल चलता है, और मॉडल आख़िरी जवाब लिखता है।"
   mermaid
     sequenceDiagram
       participant U as User
@@ -193,7 +193,7 @@ section "🔁 Agent request, step by step" track=api color=green step=7 say="Her
       M-->>A: final AIMessage
       A-->>U: result state
 
-section "🔌 Provider integrations" track=data color=teal step=8 say="Provider packages implement BaseChatModel, so init_chat_model can pick any of them from a simple provider colon model string."
+section "🔌 Provider integrations" track=data color=teal step=8 say="Provider packages implement BaseChatModel, so init_chat_model can pick any of them from a simple provider colon model string." say.hi="प्रोवाइडर पैकेज बेस चैट मॉडल लागू करते हैं, इसलिए इनिट चैट मॉडल सिर्फ़ प्रोवाइडर कोलन मॉडल वाली एक स्ट्रिंग से कोई भी मॉडल चुन लेता है।"
   mermaid
     erDiagram
       BaseChatModel ||--o{ ChatAnthropic : implements
@@ -215,7 +215,7 @@ section "🔌 Provider integrations" track=data color=teal step=8 say="Provider 
   note "init_chat_model(\"openai:gpt-5.5\") resolves the provider package" color=teal
   text "Subclass BaseChatModel and pass standard-tests"
 
-section "🚶 Walkthrough 1: init_chat_model and invoke" track=api color=green step=9 say="Walkthrough one. init_chat_model reads the provider prefix, imports that partner package, and returns a chat model. invoke then turns your string into messages and calls the vendor."
+section "🚶 Walkthrough 1: init_chat_model and invoke" track=api color=green step=9 say="Walkthrough one. init_chat_model reads the provider prefix, imports that partner package, and returns a chat model. invoke then turns your string into messages and calls the vendor." say.hi="पहला वॉकथ्रू। इनिट चैट मॉडल प्रोवाइडर का नाम पढ़ता है, वह पार्टनर पैकेज इम्पोर्ट करता है और एक चैट मॉडल लौटाता है। फिर इन्वोक आपकी स्ट्रिंग को मैसेज में बदलकर वेंडर को कॉल करता है।"
   text "model =\ninit_chat_model(\"openai:gpt-5.5\"\n)"
   mermaid
     sequenceDiagram
@@ -244,7 +244,7 @@ section "🚶 Walkthrough 1: init_chat_model and invoke" track=api color=green s
   text "Calls the vendor API and parses the reply"
   text "Returns an AIMessage with content and usage metadata"
 
-section "🚶 Walkthrough 2: create_agent and structured output" track=api color=green step=9 say="Walkthrough two. create_agent compiles the loop. Calling invoke runs it until the model stops asking for tools."
+section "🚶 Walkthrough 2: create_agent and structured output" track=api color=green step=9 say="Walkthrough two. create_agent compiles the loop. Calling invoke runs it until the model stops asking for tools." say.hi="दूसरा वॉकथ्रू। क्रिएट एजेंट लूप को कंपाइल करता है। इन्वोक बुलाने पर वह तब तक चलता है जब तक मॉडल टूल माँगना बंद न कर दे।"
   text "agent = create_agent(model,\ntools=[get_weather],\nmiddleware=[...])"
   text "model.with_structured_output(Sch\nema)"
   text "•"
@@ -267,18 +267,18 @@ section "🚶 Walkthrough 2: create_agent and structured output" track=api color
   text "Stops when the model returns no tool calls"
   text "Returns the final state"
 
-section "✅ Trade-offs" track=tradeoffs color=grey step=10
+section "✅ Trade-offs" track=tradeoffs color=grey step=10 say.hi="ट्रेड-ऑफ़। कोर छोटा और स्थिर रहता है, पार्टनर पैकेज अलग भेजे जाते हैं। वन में एजेंट को ढालना मिडलवेयर से होता है, सबक्लास बनाकर नहीं। पुराने चेन के लिए लैंगचेन क्लासिक है, और टिकाऊ स्टेट लैंगग्राफ़ में रहता है।"
   note "Core stays tiny and stable: partners ship separately, so no heavy dependencies" color=yellow
   note "v1 puts agent customisation in middleware, not subclassing" color=green
   note "langchain-classic keeps old chains working, new work goes in v1" color=orange
   note "Durable state, branching and persistence live in LangGraph, not here" color=blue
 
-flow "Big picture: one request": app -> LCv1 "create_agent.invoke" say="Your app calls an agent built with langchain v1." -> LG "runs the graph" say="LangGraph executes the loop and keeps the state." -> LCore "Runnable.invoke" say="Core runs the model and tool components." -> PM "provider package" say="The partner package translates the call." -> LLMs "HTTPS" say="The vendor model answers."
-flow "Compose with LCEL": Prompt -> BaseChatModel "formatted messages" -> Parser "AIMessage"
-flow "Middleware order": before_agent -> AgentModel -> after_model -> AgentTools -> before_model
-flow "RAG": Loader -> VS "embed and store" -> Retrievers "query" -> Prompt "context" -> BaseChatModel
-flow "Run an agent": before_agent "invoke" say="The user sends messages to the agent graph." -> AgentModel "messages + tool schemas" say="The model decides whether to call a tool." -> after_model -> AgentTools "tool call" say="The tool runs with the arguments the model chose." -> before_model "tool result" say="The model sees the result and writes the answer."
-  if "no tool call": after_model -> after_agent "final AIMessage" -> end
+flow "Big picture: one request": app say.hi="यह एक रिक्वेस्ट की कहानी है। यह आपके ऐप से शुरू होती है।" -> LCv1 "create_agent.invoke" say="Your app calls an agent built with langchain v1." say.hi="आपका ऐप लैंगचेन वन से बने एजेंट को बुलाता है।" -> LG "runs the graph" say="LangGraph executes the loop and keeps the state." say.hi="लैंगग्राफ़ लूप चलाता है और स्टेट सँभालता है।" -> LCore "Runnable.invoke" say="Core runs the model and tool components." say.hi="कोर मॉडल और टूल के कंपोनेंट चलाता है।" -> PM "provider package" say="The partner package translates the call." say.hi="पार्टनर पैकेज कॉल को वेंडर की भाषा में बदलता है।" -> LLMs "HTTPS" say="The vendor model answers." say.hi="वेंडर का मॉडल जवाब देता है।"
+flow "Compose with LCEL": Prompt say.hi="प्रॉम्प्ट से शुरू होता है।" -> BaseChatModel "formatted messages" say.hi="फ़ॉर्मैट हुए मैसेज चैट मॉडल को जाते हैं।" -> Parser "AIMessage" say.hi="पार्सर मॉडल के जवाब को काम की शक्ल देता है।"
+flow "Middleware order": before_agent say.hi="सबसे पहले एजेंट से पहले वाला हुक चलता है।" -> AgentModel say.hi="फिर मॉडल चलता है।" -> after_model say.hi="मॉडल के बाद वाला हुक जवाब जाँचता है।" -> AgentTools say.hi="फिर ज़रूरत हो तो टूल चलते हैं।" -> before_model say.hi="और अगला मॉडल कॉल शुरू होने से पहले वाला हुक चलता है।"
+flow "RAG": Loader say.hi="लोडर दस्तावेज़ पढ़ता है।" -> VS "embed and store" say.hi="उन्हें एम्बेड करके वेक्टर स्टोर में रखा जाता है।" -> Retrievers "query" say.hi="सवाल आने पर रिट्रीवर सबसे मिलते-जुलते हिस्से खोजता है।" -> Prompt "context" say.hi="वे हिस्से संदर्भ बनकर प्रॉम्प्ट में जाते हैं।" -> BaseChatModel say.hi="आख़िर में चैट मॉडल उसी संदर्भ से जवाब देता है।"
+flow "Run an agent": before_agent "invoke" say="The user sends messages to the agent graph." say.hi="यूज़र एजेंट ग्राफ़ को मैसेज भेजता है।" -> AgentModel "messages + tool schemas" say="The model decides whether to call a tool." say.hi="मॉडल तय करता है कि टूल बुलाना है या नहीं।" -> after_model say.hi="मॉडल के बाद का हुक जवाब देखता है।" -> AgentTools "tool call" say="The tool runs with the arguments the model chose." say.hi="टूल उन्हीं आर्गुमेंट्स से चलता है जो मॉडल ने चुने।" -> before_model "tool result" say="The model sees the result and writes the answer." say.hi="मॉडल को नतीजा दिखता है और वह जवाब लिखता है।"
+  if "no tool call": after_model -> after_agent "final AIMessage" say.hi="अगर टूल कॉल नहीं है, तो आख़िरी जवाब भेज दिया जाता है।" -> end say.hi="और बात यहीं ख़त्म होती है।"
   data before_agent: {"messages":["What is the weather in Pune?"]}
   data AgentModel: {"messages":["What is the weather in Pune?"],"tool_calls":[{"name":"get_weather","args":{"city":"Pune"}}]}
   data AgentTools: {"messages":["What is the weather in Pune?","tool_call get_weather"],"tool_result":"31C, clear"}
