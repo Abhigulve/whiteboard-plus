@@ -1,0 +1,429 @@
+board "Design Ticketmaster: the full interview"
+
+# 1. What it must do, and what it doesn't
+section "Requirements" track=requirements step=1 say="We are designing Ticketmaster: people find a show and buy a seat, and for a big tour ten million of them arrive at once. Three things are in scope: viewing an event, searching for one, and booking a ticket."
+  card as reqs
+    # Core: in scope
+    - View an event: its venue, performer and seat map
+    - Search events by keyword, date and place
+    - Book tickets: hold seats while paying, then confirm
+    # Below the line: out of scope
+    - Seeing the events you have booked
+    - Organisers adding events
+    - Dynamic pricing for popular shows
+  card as nfr
+    # Non-functional
+    - Availability for viewing and search; consistency for booking: a seat is never sold twice
+    - 10 million people on one popular event
+    - Search answers in under 500 ms
+    - Read heavy: about 100 reads for every booking
+    # Below the line
+    - GDPR, backups, CI/CD, fault tolerance
+  note "Booking chooses C over A: better an error than two people in one seat" color=Red badge="CAP"
+  note "Viewing and search choose A: a seat map a second old is fine" color=Green
+
+# 2. How big the busiest minute gets
+section "Estimates" track=estimates step=2 say="Next, how big the busiest minute gets."
+  chart kpi "One big on-sale" as kpis
+    People on the event page, 10000000
+    Seats in the stadium, 80000
+    Reads per booking, 100
+    Search budget in ms, 500
+  chart line "People waiting for the 10:00 on-sale" as wave
+    09:55, 200000
+    09:59, 4000000
+    10:00, 10000000
+    10:05, 6000000
+    10:20, 900000
+  note "80,000 seats, 10 million people: 125 for every seat. Almost everyone leaves without a ticket, so the system must say no fast and fairly" color=Blue
+
+# 3. The core entities
+section "Core entities" track=data step=3 say="Five things matter. An event happens at a venue with a performer. When an event is created, one ticket is made for every seat in the venue. A booking groups the tickets one person buys."
+  ```mermaid as schema
+  erDiagram
+    venue ||--o{ event : hosts
+    performer ||--o{ event : performs
+    event ||--o{ ticket : "one per seat"
+    booking ||--o{ ticket : groups
+    user ||--o{ booking : makes
+    event {
+      string id PK
+      string venue_id FK
+      string performer_id FK
+      datetime date
+      string type
+      string description
+    }
+    venue {
+      string id PK
+      string address
+      int capacity
+      json seat_map "sections, rows, seats, x and y"
+    }
+    performer {
+      string id PK
+      string name
+      string description
+    }
+    ticket {
+      string id PK
+      string event_id FK
+      string seat "section, row, number"
+      int price
+      string status "available or booked"
+      string booking_id FK
+    }
+    booking {
+      string id PK
+      string user_id FK
+      int total_price
+      string status "in progress or confirmed"
+    }
+    user {
+      string id PK
+      string email
+    }
+  ```
+  note "The seat picker = the venue's seat map + each ticket's status. Held seats come from Redis, not this table (deep dive 1)" color=Teal
+
+# 4. The API
+section "API" track=api step=4 say="The API has four calls a person makes, and one that Stripe makes."
+  ```http as api_event
+  # View an event, with its seat map
+  GET /events/eras-1
+
+  HTTP/1.1 200 OK
+
+  { "event": { "id": "eras-1", "date": "2027-06-01T19:00" }, "venue": { "seatMap": "…" }, "performer": { "name": "Taylor" }, "tickets": [ { "id": "t-a12", "seat": "A-12", "price": 180, "status": "available" } ] }
+  ```
+  ```http as api_search
+  # Search events
+  GET /events/search?keyword=eras&start=2027-06-01&end=2027-06-30&pageSize=20&page=1
+
+  HTTP/1.1 200 OK
+
+  { "events": [ { "id": "eras-1", "name": "Eras Tour, London" } ], "page": 1 }
+  ```
+  ```http as api_reserve
+  # Reserve: hold the seats for 10 minutes
+  POST /bookings/reserve
+  Authorization: Bearer <admitted from the queue>
+  Content-Type: application/json
+
+  { "eventId": "eras-1", "ticketIds": ["t-a12"] }
+
+  HTTP/1.1 201 Created
+
+  { "bookingId": "B-881", "expiresAt": "10:10:03", "clientSecret": "pi_…" }
+  ```
+  ```http as api_confirm
+  # Confirm: the card is paid in the browser with Stripe.js
+  PUT /bookings/B-881/confirm
+  Content-Type: application/json
+
+  { "paymentIntent": "pi_3Nx" }
+
+  HTTP/1.1 202 Accepted
+
+  { "status": "awaiting payment" }
+  ```
+  api POST /webhooks/stripe "Stripe says it is paid: marks it sold (idempotent on bookingId)" status=200 as api_hook
+  note "Reserve returns 409 when a seat is held or sold, and 403 when the queue has not let you in" color=Orange
+
+# 5. The screens
+section "What the fan sees" track=ui step=5 say="Two screens. First the waiting room, with your place in line. Then the seat map, where seats someone holds are greyed out."
+  html as waiting name="Waiting room" device=phone
+    <!doctype html><html><body style="font-family:sans-serif;padding:16px;text-align:center"><h2>Eras Tour, 10:00</h2><p>You are in line</p><p style="font-size:44px;margin:8px 0"><b>48,213</b></p><p>people ahead of you · about 9 minutes</p><div style="height:10px;background:#eee;border-radius:5px"><div style="width:62%;height:10px;background:#4c6ef5;border-radius:5px"></div></div><p style="color:#666">Keep this page open. It updates by itself.</p></body></html>
+  html as pick name="Pick a seat" device=phone
+    <!doctype html><html><body style="font-family:sans-serif;padding:16px"><h2>Eras Tour, 10:00</h2><p>Pick seats within 10 minutes.</p><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px"><button>A-11</button><button style="background:#b2f2bb">A-12</button><button disabled style="background:#ddd">A-13 held</button><button disabled>A-14 sold</button></div><p><button>Reserve A-12 · £180</button></p></body></html>
+  connect waiting -> pick
+
+# 6. The high-level design
+section "High-level design" track=system step=6 say="Here is the whole design. A gateway in front of three services. Event pages are cached. Search runs on Elasticsearch, fed by change data capture from Postgres. Booking goes through a waiting room, holds seats with Redis locks, and keeps the truth in Postgres. Stripe takes the money."
+  ```mermaid
+  flowchart LR
+    Client[Fan's browser] --> CDN[CDN]
+    CDN --> LB[Load balancer]
+    LB --> GW[API gateway]
+    GW --> EventSvc[Event service]
+    GW --> SearchSvc[Search service]
+    GW --> WQ[Waiting room queue]
+    WQ --> BookSvc[Booking service]
+    EventSvc --> Cache[(Redis event cache)]
+    EventSvc --> DB[(Postgres)]
+    SearchSvc --> ES[(Elasticsearch)]
+    BookSvc --> Lock[(Redis ticket locks)]
+    Lock -.-> Taken[Seat taken: 409]
+    BookSvc --> DB
+    BookSvc --> Stripe[Stripe]
+    Stripe --> Hook[Payment webhook]
+    Hook --> DB
+    DB --> CDC[[Change data capture]]
+    CDC --> ES
+  ```
+  queue "Waiting room" capacity=12 unit=people boom="Waiting room full" on=WQ
+    producer "Fan's browser"
+    consumer "Booking service" workers=2
+    - "09:59: people arrive early" add="Fan's browser=8" take="Booking service=1" say="A minute early, people pile into the waiting room."
+    - "10:00:00: the sale opens" add="Fan's browser=10" take="Booking service=2" say="At ten, far more arrive than fit. Each one gets a place in line."
+    - "10:02: let in in batches" add="Fan's browser=2" take="Booking service=3" say="The booking service lets people in, a batch at a time, at the pace it can handle."
+  postgres "Postgres" pool=10 cache=8 show="pool,tables" schema=schema boom="Two people, one seat" on=DB
+    table "ticket"
+    row "t-a12" seat=A-12 status=available booking_id=
+    row "t-a13" seat=A-13 status=available booking_id=
+    row "t-a14" seat=A-14 status=booked booking_id=B-700
+    table "booking"
+    client "Booking service"
+    - "10:00:01: the seat map" select="ticket status=available" write="Booking service=2" say="The event page reads which tickets are still available."
+    - "10:00:03: reserve A-12" insert="booking B-881 user_id=fan-1 status=in-progress" write="Booking service=2" say="The Redis lock is taken, so a booking is written, in progress. The ticket stays available in Postgres: the hold lives in Redis."
+    - "10:06: Stripe says paid" lock="ticket t-a12" update="ticket t-a12 status=booked booking_id=B-881; booking B-881 status=confirmed" write="Booking service=1" say="Six minutes later Stripe's webhook arrives. One transaction marks the ticket booked, but only if it is still available, and confirms the booking."
+  kafka "Change data capture" partitions=3 limit=12 boom="Search is far behind" on=CDC
+    producer "Postgres"
+    group "Elasticsearch"
+    - "Changes flow in" produce="Postgres=6" read="Elasticsearch=6" say="Every change in Postgres is streamed out. Elasticsearch indexes it."
+    - "Indexing stalls" produce="Postgres=6" stuck="Elasticsearch" say="If indexing falls behind, search shows old data for a while."
+    - "It catches up" read="Elasticsearch=8" say="It catches up. Booking never depended on it: Postgres is the truth."
+  cdn "CloudFront" on=CDN
+    edge "London"
+    edge "New York"
+    - "The page opens" get="/events/eras-1=200" say="Each edge fetches the page once, then serves everyone near it by itself."
+    - "Ten million fans" get="/events/eras-1=100000" say="After that, no page view reaches our servers."
+  proxy "Load balancer" on=LB
+    server "gw-1"
+    server "gw-2"
+    server "gw-3"
+    - "Shared evenly" send=6 say="The load balancer shares calls between copies of the gateway."
+    - "One copy fails" down="gw-2" send=6 say="A copy that fails its health check gets nothing, and the others take its share."
+  gateway "API gateway" on=GW
+    route "/events" to="Event service"
+    route "/search" to="Search service"
+    route "/bookings" to="Booking service"
+    - "Fans arrive" send="/events=6,/search=3,/bookings=2" say="The gateway checks who is asking and sends each call to its service."
+    - "Bots arrive too" send="/bookings=2" reject="429=8,401=2" say="Bots over their limit are turned away here, before any service sees them."
+  cache "Redis event cache" size=4 on=Cache
+    - "The first view" get="eras-1,venue-7,artist-3" say="The first view misses, so the event, venue and performer are read from Postgres and kept."
+    - "Every view after" get="eras-1,venue-7,artist-3,eras-1" say="Every view after that is answered from memory."
+  search "Elasticsearch" shards=3 on=ES
+    - "Events indexed" index="eras-1: Eras Tour London June; eras-2: Eras Tour Paris May; ham-1: Hamilton London June" say="Each word points to the events that have it."
+    - "A fan searches" query="eras june" say="The search goes to every shard at once, and the best matches come first."
+
+# 7. Booking, step by step
+section "Booking, step by step" track=system step=7 say="Booking, step by step: reserve, pay, confirm."
+  ```mermaid
+  sequenceDiagram
+    participant U as Fan
+    participant S as Booking service
+    participant L as Redis
+    participant P as Postgres
+    participant X as Stripe
+    U->>S: POST /bookings/reserve t-a12
+    S->>L: SET lock:t-a12 fan-1 NX EX 600
+    alt the seat is free
+      L-->>S: OK
+      S->>L: ZADD event:eras-1:held now+600 t-a12
+      S->>P: INSERT booking B-881 in progress
+      S->>X: create PaymentIntent, bookingId B-881
+      S-->>U: 201 with clientSecret, pay within 10 minutes
+    else someone holds it
+      L-->>S: nil
+      S-->>U: 409, pick another seat
+    end
+    U->>X: card details, through Stripe.js
+    X-)S: webhook: payment succeeded, B-881
+    S->>P: UPDATE ticket booked WHERE status = available, confirm booking
+    S->>L: DEL lock:t-a12
+  ```
+  note "The card never touches our servers: Stripe.js turns it into a token" color=Teal
+  note "The webhook may arrive twice: it checks the booking's status first, so a repeat changes nothing" color=Blue
+
+# 8. Deep dive 1
+section "Deep dive 1: holding a seat" track=deepdive step=8 say="The hardest part: holding a seat while someone pays, so nobody pays for a seat that is gone, and nobody gets a seat twice. There are four ways to do it."
+  card as dd1
+    # Bad: a database lock held while they pay
+    - SELECT FOR UPDATE, kept open for minutes
+    - Long transactions, lock waits, deadlocks; a crash leaves it locked
+    # Good: a status and an expiry, swept by a cron job
+    - available, reserved until 10:10, booked
+    - The sweep runs late: a freed seat waits for it. If the cron stops, the sale stops
+    # Great: the expiry is the status
+    - Reserve if available, or reserved and already expired
+    - One short transaction, no sweep needed; reads filter on two columns, so index both together
+    # Great: a Redis lock with a time to live
+    - SET lock:ticket user NX EX 600: one winner, freed by itself
+    - Postgres keeps only available and booked
+  ```mermaid
+  stateDiagram-v2
+    [*] --> available
+    available --> held: SET NX wins
+    held --> available: 10 minutes pass
+    held --> booked: Stripe webhook
+    booked --> [*]
+  ```
+  chart lines "Seats the map shows as held, after holds expire"
+    , Plain set, Sorted set by expiry
+    10:00, 5000, 5000
+    10:10, 5000, 1200
+    10:20, 4800, 300
+    10:30, 4700, 0
+  note "Showing held seats on the map: a plain set keeps ghosts after a lock expires. A sorted set scored by expiry counts only future scores, and old ones are trimmed" color=Teal
+  note "If Redis goes down, Postgres still refuses a second booking: optimistic locking, WHERE status = available. Someone may see the error after paying, and is refunded" color=Red badge="FAILURE"
+  note "Four seats together: hold all or none. Lock them in one Lua script, or one by one in ticket id order, and let go of them all if one is taken" color=Purple
+  note "The hold runs out while they pay: extend the lock when payment starts. If someone else wins, the webhook's update finds the seat booked, and Stripe refunds" color=Orange
+  lock "Seat lock in Redis" ttl=600 fencing=yes boom="Two owners at once"
+    client "fan-1"
+    client "fan-2"
+    - "Both tap seat A-12" acquire="fan-1=A-12,fan-2=A-12" say="Set if not exists: fan one gets the seat for ten minutes, and fan two is told no at once."
+    - "fan-1 walks away" wait=600 say="Ten minutes pass and the lock frees itself. Nothing has to sweep it."
+    - "fan-2 buys it" acquire="fan-2=A-12" write="fan-2=A-12" say="Fan two takes the seat, pays, and it is booked."
+    - "fan-1's payment arrives late" write="fan-1=A-12" say="Fan one's payment comes in late. The database sees an older number and refuses it, so the money goes back."
+
+# 9. Deep dive 2
+section "Deep dive 2: tens of millions of page views" track=deepdive step=9 say="Ten million people open the same event page. The parts that never change, the event, venue and performer, are cached for a long time. Only availability changes fast."
+  card as dd2
+    # Cache what doesn't change
+    - Event, venue and performer in Redis, read through, long TTL
+    - Key: event:eras-1; a database trigger clears it when an organiser edits
+    # Keep availability short
+    - Ticket status on a TTL of seconds, or pushed to the page
+    # Scale the services
+    - The event service keeps no state: add more behind the load balancer
+  chart bar "Where 10 million page views are answered"
+    CDN, 7000000
+    Redis cache, 2900000
+    Postgres, 100000
+  note "Cost: the cache and the database can disagree for a few seconds. Fine for viewing, never used for booking" color=Blue
+  cache "Event page cache" size=4 lock=yes
+    - "The event is cached" get="eras-1"
+    - "The copy is cleared" del="eras-1" say="The venue changes a detail, so the cached copy is thrown away."
+    - "50,000 ask at once" rush="eras-1=50000" say="All of them miss together. One request goes to Postgres, and the rest wait for its answer. Without that, the database takes all fifty thousand."
+
+# 10. Deep dive 3
+section "Deep dive 3: a fair rush" track=deepdive step=10 say="When the sale opens, seats vanish in seconds. Pushing seat-map updates with server-sent events helps a little, but people still click on seats that are gone. The real answer is a virtual waiting room."
+  ```mermaid
+  sequenceDiagram
+    participant B as Fan
+    participant Q as Waiting room
+    participant A as Admitted set
+    participant K as Booking service
+    B->>Q: join: ZADD queue:eras-1 by arrival time
+    Q-->>B: your place, over SSE or a WebSocket
+    Q->>A: let in the next 2,000: SADD admitted:eras-1, TTL 15 min
+    Q-->>B: it's your turn
+    B->>K: POST /bookings/reserve
+    K->>A: SISMEMBER admitted:eras-1 fan
+    alt admitted
+      K-->>B: go on to hold seats
+    else not admitted
+      K-->>B: 403, back to the line
+    end
+  ```
+  note "Server-sent events for the seat map: good for normal demand, useless when a stadium sells out in a minute" color=Yellow
+  live "Keeping the seat map fresh" modes="polling,sse,websocket" every=2
+    - "A quiet show" seconds=60 updates=2 say="Polling asks thirty times to hear two changes. The other two keep one connection open."
+    - "The sale opens" seconds=10 updates=20 send=1 say="Seats go faster than anyone can click. No kind of update fixes that, so people wait in line instead."
+  note "Cost: people wait. Show the place in line and the time left, live, so they don't refresh and lose it" color=Blue
+  note "Bots: one place per account and card, and a check before joining" color=Red badge="RISK"
+  ratelimit "Booking limiter" capacity=5 refill=2 boom="429: slow down"
+    client "a fan"
+    client "a bot"
+    - "Both reserve" requests="a fan=1,a bot=5" say="Everyone gets five tokens. Each try to reserve takes one."
+    - "The bot tries ten more" requests="a fan=1,a bot=10" say="The bot runs out and gets 429. The fan never notices."
+
+# 11. Deep dive 4
+section "Deep dive 4: search under 500 ms" track=deepdive step=11 say="A like search with a wildcard reads every row. Indexes help a little, Postgres full-text search helps more, and Elasticsearch, fed by change data capture, is what we choose."
+  card as dd4
+    # Bad: WHERE name LIKE '%eras%'
+    - Reads the whole table on every search
+    # Good: indexes on the columns searched
+    - Fast for exact matches, not for words in the middle
+    # Great: Postgres full-text, tsvector with a GIN index
+    - No new system; slower than a search engine at scale
+    # Great: Elasticsearch, synced by change data capture
+    - Inverted index, typos forgiven, ranking
+    - Cost: one more system to run and keep in step
+  chart hbar "Rough p99 search time, ms"
+    LIKE with a wildcard, 4000
+    B-tree index, 900
+    Postgres full-text, 300
+    Elasticsearch, 60
+  btree "Index on event.date" fanout=3
+    - "Dates go in" insert="601,615,620,703,512,530,718" say="An index keeps the dates sorted in small pages, and splits a page that gets full."
+    - "One date" find=620 say="To find one date it reads a page at each level, not every row."
+    - "Everything in June" range="601..630" say="A range finds its first date, then walks along. But it can't help a search for words in the middle of a name: that needs the inverted index."
+
+# 12. Deep dive 5
+section "Deep dive 5: the same searches, again and again" track=deepdive step=12 say="Millions search for the same few words at the same moment. Cache the answers."
+  card as dd5
+    # Good: a Redis cache of search results
+    - Key: every parameter of the search; a short TTL
+    - Hard to clear when a new event is added
+    # Great: Elasticsearch's own caches, and a CDN
+    - Shard request and filter caches inside Elasticsearch
+    - Results that are the same for everyone, cached at the CDN for a minute
+  note "Never cache personalised results at the CDN" color=Red
+
+# 13. A failure, explained
+section "Incident: one seat, two tickets" track=run step=13 badge="FIXED" say="Once, in testing, two people got the same seat. Here is why."
+  whys "Why did two people get seat A-12?"
+    - "Two tickets were emailed for A-12" badge="FATAL"
+    - "Both webhooks marked the ticket booked"
+    - "The update did not check the ticket's status"
+    - "The Redis lock had expired mid-payment, and a second person took it"
+    - "Postgres trusted the lock instead of checking the row itself" root badge="FIXED" as rootcause
+  note "Fix: UPDATE ticket SET status = booked WHERE id = ? AND status = available. Zero rows: refund" color=Green badge="MERGED" as fix
+  connect rootcause -> fix
+
+# 14. What we chose
+section "Trade-offs" track=tradeoffs step=14 say="What we chose, and what it costs."
+  card style=slide layout=two theme=ocean build=yes
+    # What we chose
+    ## Chose
+    - Consistency for booking, availability for the rest
+    - Redis locks for holds, Postgres for the truth
+    - A waiting room in front of booking
+    - Elasticsearch, fed by change data capture
+    ## Cost
+    - People wait, and many leave with nothing
+    - Two stores to keep in step
+    - Search can show a sold seat for seconds
+    - More systems to run
+
+# 15. What the interviewer looks for
+section "What each level should show" step=15 say="Last, what an interviewer expects at each level."
+  card as levels
+    # Mid level: mostly breadth
+    - The API and data model
+    - Viewing and booking work
+    - No double booking, at least with a status, an expiry and a cron job
+    # Senior: breadth and some depth
+    - Elasticsearch for search
+    - Distributed locks for holds, and their failure modes
+    - Caching, sharding and replication, with trade-offs
+    # Staff: depth in two or three areas
+    - Raises the problems before being asked
+    - Real numbers and real incidents from experience
+
+connect waiting -> api_reserve
+connect pick -> api_event
+connect api_event -> EventSvc
+connect api_search -> SearchSvc
+connect api_reserve -> BookSvc
+connect api_confirm -> BookSvc
+connect api_hook -> Hook
+
+ask "Why lock in Redis if Postgres is consistent?" on Lock
+  answer "Postgres has no hold that frees itself. A Redis key with a time to live does: if the person leaves, the seat comes back in ten minutes with no job to sweep it."
+
+ask "Why change data capture and not write to both?" on CDC
+  answer "Writing to Postgres and Elasticsearch separately can fail halfway. Reading Postgres's own log means search sees every change, in order, even after a crash."
+
+flow "10:00 on sale": Client say="Someone opens the page at ten." -> CDN "the page" -> LB -> GW -> WQ "join the line" say="They join the virtual waiting room and see their place." -> BookSvc "your turn" -> Lock "hold t-a12" say="The booking service takes a Redis lock on the ticket, for ten minutes." -> Stripe "pay" say="They pay with Stripe, in the browser." -> Hook "payment succeeded" -> DB "booked" say="Stripe's webhook marks the ticket booked in Postgres, only if it is still available." -> CDC "change" -> ES "gone from search"
+  if "seat taken": Lock -> Taken "already held" say="If someone else holds it, Redis says no, and they pick another seat." -> BookSvc "pick another"
+  watch Lock: seat = "A-12", lock = "fan-1", ttl = 600
+  watch DB: status = "booked", seats_left -= 1
+  data BookSvc: { "fan": "fan-1", "ticketIds": ["t-a12"] }
+  data DB: { "booking": "B-881", "ticket": "t-a12", "status": "confirmed" }
+
+flow "View an event": Client say="Viewing an event page." -> CDN -> LB -> GW -> EventSvc -> Cache "event:eras-1" say="The event, venue and performer come from the cache." -> DB "on a miss, and live availability"
+
+flow "Search": Client -> LB -> GW "GET /events/search" -> SearchSvc -> ES "match eras, June" say="Search goes to Elasticsearch, never to Postgres."
